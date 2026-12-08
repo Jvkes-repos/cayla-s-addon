@@ -11,6 +11,6 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
-    "stremio-addon-sdk": "^1.6.14"
+    "stremio-addon-sdk": "^1.6.10"
   }
 }
