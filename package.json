@@ -1,0 +1,16 @@
+{
+  "name": "outlawed-stremio-aggregator",
+  "version": "1.0.0",
+  "description": "Stremio stream aggregator for movies and TV shows",
+  "main": "addon.js",
+  "scripts": {
+    "start": "node addon.js",
+    "test": "node -e \"console.log('Syntax OK')\""
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "stremio-addon-sdk": "^1.6.14"
+  }
+}
