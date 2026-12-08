@@ -54,6 +54,29 @@ async function fetchJsonWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS) {
 }
 
 /**
+ * Fetch text/HTML with a timeout so slow or blocked upstream hosts fail fast.
+ */
+async function fetchTextWithTimeout(url, timeoutMs = FETCH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
+      }
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} from ${url}`);
+    }
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Format bytes into a readable size label (e.g., "1.4 GB").
  */
 function formatBytes(bytes) {
@@ -102,15 +125,42 @@ ${meta}${seedInfo}`.trim(),
 }
 
 /**
- * Source #2: Add your own JSON endpoint or scraper here.
- * Return an array of Stremio stream objects: { name, title, url } or { name, title, infoHash }.
+ * Source #2: Movy provider (movy.sx).
+ * Checks JSON or embedded playable media URLs safely without throwing if blocked or changed.
  */
-async function fetchFromCustomSource({ type, imdbId, season, episode }) {
-  void type;
-  void imdbId;
-  void season;
-  void episode;
-  return [];
+async function fetchFromMovy({ type, imdbId, season, episode }) {
+  if (!imdbId) return [];
+
+  const lookupUrl =
+    type === 'series' && season && episode
+      ? `https://www.movy.sx/api/stream?imdb=${encodeURIComponent(imdbId)}&s=${season}&e=${episode}`
+      : `https://www.movy.sx/api/stream?imdb=${encodeURIComponent(imdbId)}`;
+
+  const body = await fetchTextWithTimeout(lookupUrl);
+
+  try {
+    const parsed = JSON.parse(body);
+    if (Array.isArray(parsed && parsed.streams)) {
+      return parsed.streams
+        .filter((item) => item && typeof item.url === 'string' && /^https?:\/\//i.test(item.url))
+        .map((item) => ({
+          name: 'Movy',
+          title: item.title || `${imdbId}${season && episode ? ` S${season}E${episode}` : ''}`,
+          url: item.url
+        }));
+    }
+  } catch {
+    // Non-JSON response; check for direct playable media URLs if present
+  }
+
+  const mediaMatches = body.match(/https?:\/\/[^\s"'<>]+\.(?:m3u8|mp4)(?:\?[^\s"'<>]*)?/gi) || [];
+  const uniqueUrls = [...new Set(mediaMatches)];
+
+  return uniqueUrls.map((url, idx) => ({
+    name: 'Movy',
+    title: `${imdbId}${season && episode ? ` S${season}E${episode}` : ''} • Stream ${idx + 1}`,
+    url
+  }));
 }
 
 /**
@@ -140,7 +190,7 @@ builder.defineStreamHandler(async ({ type, id }) => {
   }
 
   const parsed = parseMediaId(id);
-  const providers = [fetchFromYts, fetchFromCustomSource];
+  const providers = [fetchFromYts, fetchFromMovy];
 
   const results = await Promise.allSettled(
     providers.map((provider) => provider({ type, ...parsed }))
